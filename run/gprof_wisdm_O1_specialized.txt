@@ -1,0 +1,98 @@
+Flat profile:
+
+Each sample counts as 0.01 seconds.
+  %   cumulative   self              self     total           
+ time   seconds   seconds    calls  us/call  us/call  name    
+100.00      0.10     0.10     1082    92.42    92.42  get_3_NN
+  0.00      0.10     0.00     1082     0.00     0.00  copy_3_nearest
+  0.00      0.10     0.00     1082     0.00    92.42  knn_classifyinstance_3
+  0.00      0.10     0.00     1082     0.00     0.00  minmax_normalize_point
+  0.00      0.10     0.00     1082     0.00     0.00  plurality_voting_3
+  0.00      0.10     0.00     1082     0.00     0.00  put
+  0.00      0.10     0.00     1082     0.00     0.00  select_3_nearest
+  0.00      0.10     0.00        2     0.00     0.00  read_data_points
+  0.00      0.10     0.00        1     0.00     0.00  calc_delta_ms
+  0.00      0.10     0.00        1     0.00     0.00  timer_destroy
+  0.00      0.10     0.00        1     0.00     0.00  timer_get_ms
+  0.00      0.10     0.00        1     0.00     0.00  timer_get_s
+  0.00      0.10     0.00        1     0.00     0.00  timer_init
+  0.00      0.10     0.00        1     0.00     0.00  timer_start
+  0.00      0.10     0.00        1     0.00     0.00  timer_stop
+
+			Call graph
+
+
+granularity: each sample hit covers 4 byte(s) for 10.00% of 0.10 seconds
+
+index % time    self  children    called     name
+                0.10    0.00    1082/1082        knn_classifyinstance_3 [2]
+[1]    100.0    0.10    0.00    1082         get_3_NN [1]
+                0.00    0.00    1082/1082        copy_3_nearest [4]
+                0.00    0.00    1082/1082        select_3_nearest [8]
+-----------------------------------------------
+                0.00    0.10    1082/1082        main [3]
+[2]    100.0    0.00    0.10    1082         knn_classifyinstance_3 [2]
+                0.10    0.00    1082/1082        get_3_NN [1]
+                0.00    0.00    1082/1082        plurality_voting_3 [6]
+-----------------------------------------------
+                                                 <spontaneous>
+[3]    100.0    0.00    0.10                 main [3]
+                0.00    0.10    1082/1082        knn_classifyinstance_3 [2]
+                0.00    0.00    1082/1082        put [7]
+                0.00    0.00    1082/1082        minmax_normalize_point [5]
+                0.00    0.00       2/2           read_data_points [9]
+                0.00    0.00       1/1           timer_init [14]
+                0.00    0.00       1/1           timer_start [15]
+                0.00    0.00       1/1           timer_stop [16]
+                0.00    0.00       1/1           timer_get_s [13]
+                0.00    0.00       1/1           timer_destroy [11]
+-----------------------------------------------
+                0.00    0.00    1082/1082        get_3_NN [1]
+[4]      0.0    0.00    0.00    1082         copy_3_nearest [4]
+-----------------------------------------------
+                0.00    0.00    1082/1082        main [3]
+[5]      0.0    0.00    0.00    1082         minmax_normalize_point [5]
+-----------------------------------------------
+                0.00    0.00    1082/1082        knn_classifyinstance_3 [2]
+[6]      0.0    0.00    0.00    1082         plurality_voting_3 [6]
+-----------------------------------------------
+                0.00    0.00    1082/1082        main [3]
+[7]      0.0    0.00    0.00    1082         put [7]
+-----------------------------------------------
+                0.00    0.00    1082/1082        get_3_NN [1]
+[8]      0.0    0.00    0.00    1082         select_3_nearest [8]
+-----------------------------------------------
+                0.00    0.00       2/2           main [3]
+[9]      0.0    0.00    0.00       2         read_data_points [9]
+-----------------------------------------------
+                0.00    0.00       1/1           timer_stop [16]
+[10]     0.0    0.00    0.00       1         calc_delta_ms [10]
+-----------------------------------------------
+                0.00    0.00       1/1           main [3]
+[11]     0.0    0.00    0.00       1         timer_destroy [11]
+-----------------------------------------------
+                0.00    0.00       1/1           timer_get_s [13]
+[12]     0.0    0.00    0.00       1         timer_get_ms [12]
+-----------------------------------------------
+                0.00    0.00       1/1           main [3]
+[13]     0.0    0.00    0.00       1         timer_get_s [13]
+                0.00    0.00       1/1           timer_get_ms [12]
+-----------------------------------------------
+                0.00    0.00       1/1           main [3]
+[14]     0.0    0.00    0.00       1         timer_init [14]
+-----------------------------------------------
+                0.00    0.00       1/1           main [3]
+[15]     0.0    0.00    0.00       1         timer_start [15]
+-----------------------------------------------
+                0.00    0.00       1/1           main [3]
+[16]     0.0    0.00    0.00       1         timer_stop [16]
+                0.00    0.00       1/1           calc_delta_ms [10]
+-----------------------------------------------
+
+Index by function name
+
+  [10] calc_delta_ms (timer.c) [6] plurality_voting_3     [12] timer_get_ms
+   [4] copy_3_nearest          [7] put                    [13] timer_get_s
+   [1] get_3_NN                [9] read_data_points       [14] timer_init
+   [2] knn_classifyinstance_3  [8] select_3_nearest       [15] timer_start
+   [5] minmax_normalize_point [11] timer_destroy          [16] timer_stop
