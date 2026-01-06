@@ -99,6 +99,7 @@
 #include "io.h"
 #include "knn.h"
 #include "features.h"
+#include <omp.h>
 
 #if TIMMING == 1
 	#include "timer.h"
@@ -212,6 +213,7 @@ int main() {
 		minmax_normalize(min, max, num_new_points, new_points, num_features);
 	#endif
 	
+	omp_set_num_threads(NUM_THREADS);
     printf("Executing kNN...\n");
 
 	#if TIMMING == 1
@@ -226,8 +228,8 @@ int main() {
 	// loop over the input instances to classify.
 	// Note that depending on the application this can be
 	// instances arriving as streaming data.
-	// Here assume that the loop below needs to run in serial mode and the
-	// value of num_new_points is just to test
+	// Here we parallelize the loop for performance evaluation
+    #pragma omp parallel for reduction(+:fail)
     for (int i = 0; i < num_new_points; i++) {
 		
 		// get instance to classify
@@ -260,7 +262,9 @@ int main() {
         // For now this is used to verify the results by comparing
         // the class obtained for each point to a golden class
 		// for now: output the inferred class of the instance
+		#if OUTPUT
 		put(&instance_class, 0, "class id:"); // 0 is the id used for char
+		#endif
 		
 		#if STREAMING == 0 // store the inferred class: we don't need the label anymore
 		new_point->classification_id = instance_class;
