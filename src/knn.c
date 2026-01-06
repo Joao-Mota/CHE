@@ -4,7 +4,7 @@
 *	Versions
 *	- v1.0, January 2025 (from previous versions)
 *
-*	by João MP Cardoso
+*	by Joo MP Cardoso
 *	Email: jmpc@fe.up.pt
 *
 *	SPeCS, FEUP.DEI, University of Porto, Portugal
@@ -13,6 +13,17 @@
 #include <math.h>
 #include "knn.h"
 #include "params.h"
+
+/*
+ * TOPK_IMPL controls how the k nearest neighbors are selected.
+ * 0: original partial selection-sort over the full dist_points[] array (baseline)
+ * 1: insertion-based maintenance of a sorted top-k list in dist_points[0..k-1] (still stores all distances)
+ * 2: streaming top-k insertion directly into best_points[] (avoids storing all distances)
+ */
+#ifndef TOPK_IMPL
+#define TOPK_IMPL 0
+#endif
+
 
 #if SPECIALIZED == 1 && K == 3
 #define SWAP(a,b,c) c = a; a = b; b = c;  
@@ -104,59 +115,117 @@ void copy_3_nearest(BestPoint *dist_points, BestPoint *best_points) {
     best_points[2].classification_id = dist_points[2].classification_id;
     best_points[2].distance = dist_points[2].distance;
 }
-
 void get_3_NN(Point *new_point, Point *known_points, int num_points,
 	BestPoint *best_points, int num_features) {
-		      
-	//printf("num points %d, num featurs %d\n", num_points, num_features);
-	#if DIMEM == 0
-	BestPoint dist_points[num_points];
-    #else
-	BestPoint *dist_points = (BestPoint *) malloc(num_points*sizeof(BestPoint));
-	#endif 
-	 
-    // calculate the Euclidean distance between the Point to classify and each Point in the
-    // training dataset (knowledge base)
+
+    #if TOPK_IMPL == 2
+    /*
+     * Streaming top-3 selection (no dist_points[]):
+     * maintains best_points[0..2] sorted while scanning the knowledge base.
+     */
+    for (int i = 0; i < 3; i++) {
+        best_points[i].distance = (DATA_TYPE) INFINITY;
+        best_points[i].classification_id = (CLASS_ID_TYPE) 0;
+    }
+    int filled = 0;
+
     for (int i = 0; i < num_points; i++) {
         DATA_TYPE distance = (DATA_TYPE) 0.0;
 
-		#if DIST_METHOD == 1 // calculate the Euclidean distance
+        #if DIST_METHOD == 1 // Euclidean distance
         for (int j = 0; j < num_features; j++) {
             DATA_TYPE diff = (DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j];
             distance += diff * diff;
         }
-		#if USE_SQRT == 1
-			#if MATH_TYPE == 1 && DT == 2 // float
-				distance = sqrtf(distance);
-			#else // double
-				distance = sqrt(distance);
-			#endif
-		#endif
-	
-		#elif DIST_METHOD == 2 // calculate the Manhattan distance
-		for (int j = 0; j < num_features; j++) {
-			#if MATH_TYPE == 1 && DT == 2 // float
+        #if USE_SQRT == 1
+            #if MATH_TYPE == 1 && DT == 2 // float
+                distance = sqrtf(distance);
+            #else // double
+                distance = sqrt(distance);
+            #endif
+        #endif
+
+        #elif DIST_METHOD == 2 // Manhattan distance
+        for (int j = 0; j < num_features; j++) {
+            #if MATH_TYPE == 1 && DT == 2 // float
             DATA_TYPE absdiff = fabsf((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
             #else // double
             DATA_TYPE absdiff = fabs((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
-			#endif
-			distance += absdiff;
+            #endif
+            distance += absdiff;
         }
-		#endif
-		
+        #endif
+
+        BestPoint cand;
+        cand.classification_id = known_points[i].classification_id;
+        cand.distance = distance;
+
+        // Fast reject once full
+        if (filled == 3 && cand.distance >= best_points[2].distance) {
+            continue;
+        }
+
+        int pos = (filled < 3) ? filled : 2;
+        while (pos > 0 && cand.distance < best_points[pos - 1].distance) { // strict '<' for tie behavior
+            best_points[pos] = best_points[pos - 1];
+            pos--;
+        }
+        best_points[pos] = cand;
+
+        if (filled < 3) {
+            filled++;
+        }
+    }
+
+    #else
+    #if DIMEM == 0
+    BestPoint dist_points[num_points];
+    #else
+    BestPoint *dist_points = (BestPoint *) malloc(num_points*sizeof(BestPoint));
+    #endif
+
+    // calculate the distance between the Point to classify and each Point in the knowledge base
+    for (int i = 0; i < num_points; i++) {
+        DATA_TYPE distance = (DATA_TYPE) 0.0;
+
+        #if DIST_METHOD == 1 // Euclidean distance
+        for (int j = 0; j < num_features; j++) {
+            DATA_TYPE diff = (DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j];
+            distance += diff * diff;
+        }
+        #if USE_SQRT == 1
+            #if MATH_TYPE == 1 && DT == 2 // float
+                distance = sqrtf(distance);
+            #else // double
+                distance = sqrt(distance);
+            #endif
+        #endif
+
+        #elif DIST_METHOD == 2 // Manhattan distance
+        for (int j = 0; j < num_features; j++) {
+            #if MATH_TYPE == 1 && DT == 2 // float
+            DATA_TYPE absdiff = fabsf((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
+            #else // double
+            DATA_TYPE absdiff = fabs((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
+            #endif
+            distance += absdiff;
+        }
+        #endif
+
         dist_points[i].classification_id = known_points[i].classification_id;
         dist_points[i].distance = distance;
     }
 
-	// select the k nearest Points: 3 first elements of dist_points
+    // select the 3 nearest Points: 3 first elements of dist_points
     select_3_nearest(dist_points, num_points);
-	
-	// copy the 3 first elements of dist_points to the best_points data structure
+
+    // copy the 3 first elements of dist_points to best_points
     copy_3_nearest(dist_points, best_points);
-	
-	#if DIMEM != 0
-	free(dist_points);
-	#endif
+
+    #if DIMEM != 0
+    free(dist_points);
+    #endif
+    #endif
 }
 
 /*
@@ -198,30 +267,71 @@ void copy_k_nearest(BestPoint *dist_points, BestPoint *best_points, K_TYPE k) {
 */
 void select_k_nearest(BestPoint *dist_points, int num_points, K_TYPE k) {
 
+    #if TOPK_IMPL == 1
+    /*
+     * Insertion-based top-k selection:
+     *  - keep dist_points[0..k-1] sorted (ascending by distance)
+     *  - scan remaining points and insert into the top-k list when beneficial
+     * Complexity: O(num_points * k) in the worst case; good for small k.
+     */
+    const int kk = (int)k;
+
+    // Sort the first kk elements by insertion sort (small kk)
+    for (int i = 1; i < kk; i++) {
+        BestPoint key = dist_points[i];
+        int j = i - 1;
+        while (j >= 0 && key.distance < dist_points[j].distance) { // strict '<' for tie behavior
+            dist_points[j + 1] = dist_points[j];
+            j--;
+        }
+        dist_points[j + 1] = key;
+    }
+
+    // Process the remaining elements, maintaining a sorted top-k prefix
+    for (int i = kk; i < num_points; i++) {
+        BestPoint cand = dist_points[i];
+
+        // Fast reject: not better than current worst in top-k
+        if (cand.distance >= dist_points[kk - 1].distance) {
+            continue;
+        }
+
+        // Insert cand into its position in dist_points[0..kk-1], shift right, drop worst
+        int j = kk - 2;
+        while (j >= 0 && cand.distance < dist_points[j].distance) {
+            dist_points[j + 1] = dist_points[j];
+            j--;
+        }
+        dist_points[j + 1] = cand;
+    }
+
+    #else
+    // Baseline: partial selection sort to place the k smallest distances in dist_points[0..k-1]
     DATA_TYPE min_distance, distance_i;
     CLASS_ID_TYPE class_id_1;
     int index;
 
     for(int i = 0; i < k; i++) {  // we only need the top k minimum distances
-		min_distance = dist_points[i].distance;
-		index = i;
-		for(int j = i+1; j < num_points; j++) {
+        min_distance = dist_points[i].distance;
+        index = i;
+        for(int j = i+1; j < num_points; j++) {
             if(dist_points[j].distance < min_distance) {
                 min_distance = dist_points[j].distance;
                 index = j;
             }
-		}
-		if(index != i) { //swap
-			distance_i = dist_points[index].distance;
-			class_id_1 = dist_points[index].classification_id;
+        }
+        if(index != i) { //swap
+            distance_i = dist_points[index].distance;
+            class_id_1 = dist_points[index].classification_id;
 
-			dist_points[index].distance = dist_points[i].distance;
-			dist_points[index].classification_id = dist_points[i].classification_id;
+            dist_points[index].distance = dist_points[i].distance;
+            dist_points[index].classification_id = dist_points[i].classification_id;
 
-			dist_points[i].distance = distance_i;
-			dist_points[i].classification_id = class_id_1;
-		}
+            dist_points[i].distance = distance_i;
+            dist_points[i].classification_id = class_id_1;
+        }
     }
+    #endif
 }
 
 
@@ -231,57 +341,120 @@ void select_k_nearest(BestPoint *dist_points, int num_points, K_TYPE k) {
 */
 void get_k_NN(Point *new_point, Point *known_points, int num_points,
 	BestPoint *best_points, K_TYPE k,  int num_features) {
-		      
-	//printf("num points %d, num featurs %d\n", num_points, num_features);
-	#if DIMEM == 0
-	BestPoint dist_points[num_points];
-    #else
-	BestPoint *dist_points = (BestPoint *) malloc(num_points*sizeof(BestPoint));
-	#endif 
-	 
-    // calculate the Euclidean distance between the Point to classify and each Point in the
-    // training dataset (knowledge base)
+
+    #if TOPK_IMPL == 2
+    /*
+     * Streaming top-k selection (no dist_points[]):
+     * directly maintains best_points[0..k-1] sorted while scanning the knowledge base.
+     */
+    const int kk = (int)k;
+
+    // init
+    for (int i = 0; i < kk; i++) {
+        best_points[i].distance = (DATA_TYPE) INFINITY;
+        best_points[i].classification_id = (CLASS_ID_TYPE) 0;
+    }
+    int filled = 0;
+
     for (int i = 0; i < num_points; i++) {
         DATA_TYPE distance = (DATA_TYPE) 0.0;
 
-		#if DIST_METHOD == 1 // calculate the Euclidean distance
+        #if DIST_METHOD == 1 // Euclidean distance
         for (int j = 0; j < num_features; j++) {
             DATA_TYPE diff = (DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j];
             distance += diff * diff;
         }
-		#if USE_SQRT == 1
-			#if MATH_TYPE == 1 && DT == 2 // float
-				distance = sqrtf(distance);
-			#else // double
-				distance = sqrt(distance);
-			#endif
-		#endif
-	
-		#elif DIST_METHOD == 2 // calculate the Manhattan distance
-		for (int j = 0; j < num_features; j++) {
-			#if MATH_TYPE == 1 && DT == 2 // float
+        #if USE_SQRT == 1
+            #if MATH_TYPE == 1 && DT == 2 // float
+                distance = sqrtf(distance);
+            #else // double
+                distance = sqrt(distance);
+            #endif
+        #endif
+
+        #elif DIST_METHOD == 2 // Manhattan distance
+        for (int j = 0; j < num_features; j++) {
+            #if MATH_TYPE == 1 && DT == 2 // float
             DATA_TYPE absdiff = fabsf((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
             #else // double
             DATA_TYPE absdiff = fabs((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
-			#endif
-			distance += absdiff;
+            #endif
+            distance += absdiff;
         }
-		#endif
-		
+        #endif
+
+        BestPoint cand;
+        cand.classification_id = known_points[i].classification_id;
+        cand.distance = distance;
+
+        // Fast reject once the buffer is full
+        if (filled == kk && cand.distance >= best_points[kk - 1].distance) {
+            continue;
+        }
+
+        // Insert cand into sorted best_points
+        int pos = (filled < kk) ? filled : (kk - 1);
+        while (pos > 0 && cand.distance < best_points[pos - 1].distance) { // strict '<' for tie behavior
+            best_points[pos] = best_points[pos - 1];
+            pos--;
+        }
+        best_points[pos] = cand;
+
+        if (filled < kk) {
+            filled++;
+        }
+    }
+
+    #else
+    // Baseline path: compute all distances into dist_points[], then select/copy the k best.
+    #if DIMEM == 0
+    BestPoint dist_points[num_points];
+    #else
+    BestPoint *dist_points = (BestPoint *) malloc(num_points*sizeof(BestPoint));
+    #endif
+
+    // calculate the distance between the Point to classify and each Point in the knowledge base
+    for (int i = 0; i < num_points; i++) {
+        DATA_TYPE distance = (DATA_TYPE) 0.0;
+
+        #if DIST_METHOD == 1 // Euclidean distance
+        for (int j = 0; j < num_features; j++) {
+            DATA_TYPE diff = (DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j];
+            distance += diff * diff;
+        }
+        #if USE_SQRT == 1
+            #if MATH_TYPE == 1 && DT == 2 // float
+                distance = sqrtf(distance);
+            #else // double
+                distance = sqrt(distance);
+            #endif
+        #endif
+
+        #elif DIST_METHOD == 2 // Manhattan distance
+        for (int j = 0; j < num_features; j++) {
+            #if MATH_TYPE == 1 && DT == 2 // float
+            DATA_TYPE absdiff = fabsf((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
+            #else // double
+            DATA_TYPE absdiff = fabs((DATA_TYPE) new_point->features[j] - (DATA_TYPE) known_points[i].features[j]);
+            #endif
+            distance += absdiff;
+        }
+        #endif
+
         dist_points[i].classification_id = known_points[i].classification_id;
         dist_points[i].distance = distance;
     }
 
-	
-	// select the k nearest Points: k first elements of dist_points
+    // select the k nearest Points: k first elements of dist_points
     select_k_nearest(dist_points, num_points, k);
-	
-	// copy the k first elements of dist_points to the best_points data structure
+
+    // copy the k first elements of dist_points to best_points
     copy_k_nearest(dist_points, best_points, k);
-	
-	#if DIMEM != 0
-	free(dist_points);
-	#endif
+
+    #if DIMEM != 0
+    free(dist_points);
+    #endif
+    #endif
 }
 
 /*
